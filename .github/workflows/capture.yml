@@ -1,18 +1,42 @@
 name: 상품 페이지 전체 캡처
 
 on:
-  # GitHub 예약 시간은 UTC 기준이고 몇 분~수십 분 늦게 시작될 수 있어서
-  # 목표 시각 20분 전에 시작해 두고, 아래 "목표 시각까지 대기" 단계에서 기다린다.
+  # 매시 35분(한국 시간)에 jobs.txt를 확인해서 10~70분 뒤 예약이 있으면 캡처한다.
+  # 예약 추가·변경은 jobs.txt만 고치면 된다. 이 파일은 손댈 필요 없음.
   schedule:
-    - cron: "50 7 22 12 *"   # 12/22 16:50 KST 시작 → 17:10 KST 캡처
-    - cron: "35 14 25 12 *"  # 12/25 23:35 KST 시작 → 23:55 KST 캡처
-  # Actions 탭에서 직접 눌러 테스트할 수 있게
+    - cron: "35 * * * *"
+  # Actions 탭 > Run workflow: 링크를 넣으면 그 링크를 바로 캡처 (테스트용)
   workflow_dispatch:
+    inputs:
+      url:
+        description: "바로 캡처할 링크 (비우면 jobs.txt 기준으로 확인만)"
+        required: false
+        default: ""
 
 jobs:
-  capture:
+  plan:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 5
+    outputs:
+      jobs: ${{ steps.plan.outputs.jobs }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: 예약 확인
+        id: plan
+        env:
+          MANUAL_URL: ${{ github.event.inputs.url }}
+        run: python3 plan.py
+
+  capture:
+    needs: plan
+    if: needs.plan.outputs.jobs != '[]' && needs.plan.outputs.jobs != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        job: ${{ fromJSON(needs.plan.outputs.jobs) }}
+    name: ${{ matrix.job.when }} ${{ matrix.job.label }}
     steps:
       - uses: actions/checkout@v4
 
@@ -24,27 +48,23 @@ jobs:
         run: |
           pip install playwright pillow
           python -m playwright install --with-deps chromium
-          sudo apt-get install -y fonts-noto-cjk   # 없으면 한글이 네모로 나옴
+          sudo apt-get install -y fonts-noto-cjk
 
-      - name: 목표 시각까지 대기
-        if: github.event_name == 'schedule'
+      - name: 예약 시각까지 대기
         run: |
-          case "${{ github.event.schedule }}" in
-            "50 7 22 12 *")  T="2026-12-22T17:10:00+09:00" ;;
-            "35 14 25 12 *") T="2026-12-25T23:55:00+09:00" ;;
-          esac
-          now=$(date +%s); tgt=$(date -d "$T" +%s)
+          tgt=${{ matrix.job.at }}; now=$(date +%s)
           if [ "$tgt" -gt "$now" ]; then echo "$((tgt-now))초 대기"; sleep $((tgt-now)); fi
 
       - name: 캡처
         env:
-          TARGET_URL: https://store.kakao.com/madlefood/products/33012478
+          TARGET_URL: ${{ matrix.job.url }}
+          NAME_PREFIX: ${{ matrix.job.label }}
         run: python capture.py
 
       - name: 결과 올리기
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: capture-${{ github.run_id }}
+          name: capture-${{ matrix.job.label }}-${{ github.run_id }}-${{ strategy.job-index }}
           path: shots/
           retention-days: 30
