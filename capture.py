@@ -24,6 +24,7 @@ from playwright.sync_api import sync_playwright
 Image.MAX_IMAGE_PIXELS = None
 
 URL = os.environ.get("TARGET_URL", "https://store.kakao.com/madlefood/products/33012478")
+PREFIX = os.environ.get("NAME_PREFIX", "").strip()
 CROP_PC_HEADER = os.environ.get("PC_CROP_STORE_HEADER", "1") == "1"
 OUT = "shots"
 KST = timezone(timedelta(hours=9))
@@ -161,7 +162,8 @@ def run(pw, label, ctx_opts):
     expand_detail(page)
     preload(page)
     top = page.evaluate(PRODUCT_TOP_JS) if (label == "PC" and CROP_PC_HEADER) else 0
-    capture_full(page, os.path.join(OUT, f"{stamp}_{label}_full.png"), top)
+    name = f"{stamp}_{PREFIX}_{label}" if PREFIX else f"{stamp}_{label}"
+    capture_full(page, os.path.join(OUT, f"{name}_full.png"), top)
     browser.close()
 
 
