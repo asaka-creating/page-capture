@@ -1,10 +1,11 @@
 name: 상품 페이지 전체 캡처
 
 on:
-  # 매시 35분(한국 시간)에 jobs.txt를 확인해서 10~70분 뒤 예약이 있으면 캡처한다.
+  # 30분마다(매시 05분·35분) jobs.txt를 확인해서 2시간 안의 예약을 미리 맡아 캡처한다.
+  # (GitHub이 실행을 늦게 시작하거나 건너뛰어도 다음 확인 때 다시 챙긴다)
   # 예약 추가·변경은 jobs.txt만 고치면 된다. 이 파일은 손댈 필요 없음.
   schedule:
-    - cron: "35 * * * *"
+    - cron: "5,35 * * * *"
   # Actions 탭 > Run workflow: 링크를 넣으면 그 링크를 바로 캡처 (테스트용)
   workflow_dispatch:
     inputs:
@@ -17,6 +18,13 @@ jobs:
   plan:
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    # 확인 작업은 한 번에 하나씩만 (같은 예약을 두 실행이 동시에 맡지 않도록)
+    concurrency:
+      group: plan
+      cancel-in-progress: false
+    permissions:
+      actions: read
+      contents: read
     outputs:
       jobs: ${{ steps.plan.outputs.jobs }}
     steps:
@@ -25,13 +33,14 @@ jobs:
         id: plan
         env:
           MANUAL_URL: ${{ github.event.inputs.url }}
+          GITHUB_TOKEN: ${{ github.token }}
         run: python3 plan.py
 
   capture:
     needs: plan
     if: needs.plan.outputs.jobs != '[]' && needs.plan.outputs.jobs != ''
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 180
     strategy:
       fail-fast: false
       matrix:
