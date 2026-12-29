@@ -42,6 +42,8 @@ jobs:
     if: needs.plan.outputs.jobs != '[]' && needs.plan.outputs.jobs != ''
     runs-on: ubuntu-latest
     timeout-minutes: 180
+    permissions:
+      contents: write   # Releases 페이지에 캡처 결과를 올리기 위해
     strategy:
       fail-fast: false
       matrix:
@@ -78,3 +80,31 @@ jobs:
           name: capture-${{ matrix.job.label }}-${{ github.run_id }}-${{ strategy.job-index }}
           path: shots/
           retention-days: 30
+
+      # 캡처 결과를 저장소의 Releases 페이지에 "날짜 시각 상품" 제목으로 올린다.
+      # https://github.com/<아이디>/page-capture/releases 에서 최신순으로 바로 볼 수 있다.
+      - name: Releases 페이지에 올리기
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WHEN: ${{ matrix.job.when }}
+          LABEL: ${{ matrix.job.label }}
+          URL: ${{ matrix.job.url }}
+        run: |
+          now_kst=$(TZ=Asia/Seoul date '+%Y-%m-%d %H:%M')
+          stamp=$(TZ=Asia/Seoul date +%Y%m%d-%H%M)
+          if [ "$WHEN" = "지금" ]; then WHEN="$(TZ=Asia/Seoul date '+%m/%d %H:%M') (수동)"; fi
+          tag="cap-${stamp}-${LABEL}-${{ github.run_id }}-${{ strategy.job-index }}"
+          zipname="${LABEL}_${stamp}.zip"
+          (cd shots && zip -q -r "../$zipname" .)
+          {
+            echo "**링크:** $URL"
+            echo
+            echo "**캡처 시각:** $now_kst (한국 시간)"
+            echo
+            echo "- \`$zipname\`: PC·모바일 한 장짜리 PNG와 나눈 JPG 전체"
+            echo "- \`*_part*.jpg\`: 휴대폰에서 바로 열어 보기 좋은 나눈 이미지"
+          } > notes.md
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" \
+            --title "$WHEN  $LABEL" --notes-file notes.md \
+            "$zipname" shots/*.jpg
