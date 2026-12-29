@@ -157,8 +157,15 @@ def run(pw, label, ctx_opts):
     )
     page = ctx.new_page()
     print(f"[{label}] {URL}")
-    page.goto(URL, wait_until="networkidle", timeout=90_000)
-    page.wait_for_timeout(2500)
+    # 라이브·동영상 등으로 통신이 계속되는 페이지는 'networkidle'이 오지 않으므로
+    # 기본 화면이 뜨면 진행하고, 나머지 로딩은 시간 제한을 두고 기다린다.
+    page.goto(URL, wait_until="domcontentloaded", timeout=90_000)
+    for state, ms in (("load", 45_000), ("networkidle", 15_000)):
+        try:
+            page.wait_for_load_state(state, timeout=ms)
+        except Exception:
+            print(f"  '{state}' 대기 시간 초과 → 계속 진행")
+    page.wait_for_timeout(3000)
     expand_detail(page)
     preload(page)
     top = page.evaluate(PRODUCT_TOP_JS) if (label == "PC" and CROP_PC_HEADER) else 0
